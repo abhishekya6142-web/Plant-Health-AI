@@ -191,7 +191,7 @@ private suspend fun analyzePlant(bitmap: Bitmap, apiKey: String): String = withC
     val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", org.json.JSONArray()
         .put(JSONObject().put("text", prompt))
         .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", encoded))))))
-    val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey").openConnection() as HttpURLConnection)
+    val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey").openConnection() as HttpURLConnection)
     try {
         connection.requestMethod = "POST"
         connection.connectTimeout = 20000
