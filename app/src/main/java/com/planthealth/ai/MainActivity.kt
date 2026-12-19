@@ -27,6 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.net.Uri
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,6 +63,10 @@ fun PlantHealthApp(context: Context) {
     var result by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateChecking by remember { mutableStateOf(true) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -67,6 +77,13 @@ fun PlantHealthApp(context: Context) {
             }
         }
     }
+    LaunchedEffect(Unit) {
+        updateChecking = true
+        try { updateInfo = checkForUpdate(BuildConfig.VERSION_CODE) }
+        catch (_: Exception) { /* Update checks must never block plant analysis. */ }
+        finally { updateChecking = false }
+    }
+
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { photo ->
         if (photo != null) { bitmap = photo; result = ""; error = "" }
     }
@@ -84,6 +101,46 @@ fun PlantHealthApp(context: Context) {
         }) { padding ->
             Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(12.dp))
+                if (updateInfo != null) {
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE4F3E8)), shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("A new version is available", color = Forest, fontWeight = FontWeight.Bold)
+                            Text("Update Plant Health AI to get the latest improvements.", color = Forest, fontSize = 12.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val info = updateInfo ?: return@Button
+                                    updateDownloading = true
+                                    updateMessage = "Downloading update..."
+                                    scope.launch {
+                                        try {
+                                            val apk = downloadUpdate(context, info.downloadUrl)
+                                            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", apk)
+                                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(installIntent)
+                                            updateMessage = "Download complete. Confirm installation in Android."
+                                        } catch (e: Exception) {
+                                            updateMessage = e.message ?: "Could not download update."
+                                        } finally { updateDownloading = false }
+                                    }
+                                },
+                                enabled = !updateDownloading,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (updateDownloading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("Download and Update")
+                            }
+                            if (updateMessage.isNotBlank()) Text(updateMessage, color = Forest, fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                } else if (updateChecking) {
+                    Text("Checking for updates...", color = Color.Gray, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
                 Card(colors = CardDefaults.cardColors(containerColor = Forest), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp)) {
                         Text("A healthier plant starts here.", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -180,6 +237,54 @@ fun PlantHealthApp(context: Context) {
             )
         }
     }
+}
+
+private data class UpdateInfo(val versionCode: Int, val downloadUrl: String)
+
+private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withContext(Dispatchers.IO) {
+    val connection = (URL("https://api.github.com/repos/abhishekya6142-web/Plant-Health-AI/releases/latest").openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 10000
+        connection.readTimeout = 10000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        if (connection.responseCode !in 200..299) return@withContext null
+        val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val releaseBody = release.optString("body")
+        val version = Regex("versionCode=(\\d+)").find(releaseBody)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@withContext null
+        val assets = release.optJSONArray("assets") ?: return@withContext null
+        var apkUrl: String? = null
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            if (asset.optString("name") == "app-debug.apk") {
+                apkUrl = asset.optString("browser_download_url")
+                break
+            }
+        }
+        if (version > currentVersion && !apkUrl.isNullOrBlank()) UpdateInfo(version, apkUrl) else null
+    } finally { connection.disconnect() }
+}
+
+private suspend fun downloadUpdate(context: Context, downloadUrl: String): File = withContext(Dispatchers.IO) {
+    val connection = (URL(downloadUrl).openConnection() as HttpURLConnection)
+    val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        ?: throw IllegalStateException("Download folder is unavailable.")
+    val apkFile = File(targetDir, "plant-health-ai-update.apk")
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 60000
+        if (connection.responseCode !in 200..299) throw IllegalStateException("APK download failed (HTTP ${connection.responseCode}).")
+        connection.inputStream.use { input ->
+            FileOutputStream(apkFile).use { output -> input.copyTo(output) }
+        }
+        if (apkFile.length() < 1_000_000L) {
+            apkFile.delete()
+            throw IllegalStateException("Downloaded APK looks incomplete. Please retry.")
+        }
+        apkFile
+    } finally { connection.disconnect() }
 }
 
 private suspend fun analyzePlant(bitmap: Bitmap, apiKey: String): String = withContext(Dispatchers.IO) {
