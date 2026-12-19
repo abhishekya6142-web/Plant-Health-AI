@@ -3,7 +3,6 @@ package com.planthealth.ai
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.app.DownloadManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,10 +29,6 @@ import android.net.Uri
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Environment
-import androidx.core.content.FileProvider
-import java.io.File
-import java.io.FileOutputStream
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,7 +59,6 @@ fun PlantHealthApp(context: Context) {
     var error by remember { mutableStateOf("") }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateChecking by remember { mutableStateOf(true) }
-    var updateDownloading by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -109,22 +103,13 @@ fun PlantHealthApp(context: Context) {
                             Button(
                                 onClick = {
                                     val info = updateInfo ?: return@Button
-                                    updateDownloading = true
-                                    updateMessage = "Downloading update..."
-                                    scope.launch {
-                                        try {
-                                            val downloadId = enqueueUpdateDownload(context, info.downloadUrl)
-                                            updateMessage = "Download started. Check your notification panel. Tap the notification when the APK is ready to install."
-                                        } catch (e: Exception) {
-                                            updateMessage = e.message ?: "Could not download update."
-                                        } finally { updateDownloading = false }
-                                    }
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl))
+                                    context.startActivity(intent)
+                                    updateMessage = "GitHub release page opened. Download the APK there and install it manually."
                                 },
-                                enabled = !updateDownloading,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                if (updateDownloading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                                else Text("Download and Update")
+                                Text("Open official update page")
                             }
                             if (updateMessage.isNotBlank()) Text(updateMessage, color = Forest, fontSize = 12.sp)
                         }
@@ -227,7 +212,7 @@ fun PlantHealthApp(context: Context) {
     }
 }
 
-private data class UpdateInfo(val versionCode: Int, val downloadUrl: String)
+private data class UpdateInfo(val versionCode: Int, val releaseUrl: String)
 
 private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withContext(Dispatchers.IO) {
     val connection = (URL("https://api.github.com/repos/abhishekya6142-web/Plant-Health-AI/releases/latest").openConnection() as HttpURLConnection)
@@ -241,32 +226,9 @@ private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withConte
         val releaseBody = release.optString("body")
         val version = Regex("versionCode=(\\d+)").find(releaseBody)?.groupValues?.get(1)?.toIntOrNull()
             ?: return@withContext null
-        val assets = release.optJSONArray("assets") ?: return@withContext null
-        var apkUrl: String? = null
-        for (i in 0 until assets.length()) {
-            val asset = assets.getJSONObject(i)
-            if (asset.optString("name") == "app-debug.apk") {
-                apkUrl = asset.optString("browser_download_url")
-                break
-            }
-        }
-        if (version > currentVersion && !apkUrl.isNullOrBlank()) UpdateInfo(version, apkUrl) else null
+        val releaseUrl = release.optString("html_url")
+        if (version > currentVersion && releaseUrl.startsWith("https://github.com/")) UpdateInfo(version, releaseUrl) else null
     } finally { connection.disconnect() }
-}
-
-private fun enqueueUpdateDownload(context: Context, downloadUrl: String): Long {
-    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    val request = DownloadManager.Request(Uri.parse(downloadUrl)).apply {
-        setTitle("AquaRise Plant Monitoring update")
-        setDescription("Downloading the latest app update")
-        setMimeType("application/vnd.android.package-archive")
-        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        setAllowedOverMetered(true)
-        setAllowedOverRoaming(false)
-        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AquaRise-update.apk")
-        addRequestHeader("User-Agent", "AquaRise-Android-Updater")
-    }
-    return manager.enqueue(request)
 }
 
 private suspend fun analyzePlant(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
