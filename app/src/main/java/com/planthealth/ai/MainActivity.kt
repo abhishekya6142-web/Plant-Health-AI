@@ -114,7 +114,9 @@ fun PlantHealthApp(context: Context) {
                                     updateMessage = "Downloading update..."
                                     scope.launch {
                                         try {
-                                            val apk = downloadUpdate(context, info.downloadUrl)
+                                            val apk = downloadUpdate(context, info.downloadUrl) { downloaded, total ->
+                                                updateMessage = if (total > 0L) "Downloading: ${(downloaded * 100 / total).toInt()}%" else "Downloading: ${downloaded / 1024} KB"
+                                            }
                                             val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", apk)
                                             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                                                 setDataAndType(uri, "application/vnd.android.package-archive")
@@ -266,25 +268,68 @@ private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withConte
     } finally { connection.disconnect() }
 }
 
-private suspend fun downloadUpdate(context: Context, downloadUrl: String): File = withContext(Dispatchers.IO) {
+private suspend fun downloadUpdate(
+    context: Context,
+    downloadUrl: String,
+    onProgress: (Long, Long) -> Unit
+): File = withContext(Dispatchers.IO) {
     val connection = (URL(downloadUrl).openConnection() as HttpURLConnection)
     val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         ?: throw IllegalStateException("Download folder is unavailable.")
     val apkFile = File(targetDir, "plant-health-ai-update.apk")
+    val tempFile = File(targetDir, "plant-health-ai-update.apk.part")
     try {
         connection.requestMethod = "GET"
-        connection.connectTimeout = 15000
-        connection.readTimeout = 60000
-        if (connection.responseCode !in 200..299) throw IllegalStateException("APK download failed (HTTP ${connection.responseCode}).")
-        connection.inputStream.use { input ->
-            FileOutputStream(apkFile).use { output -> input.copyTo(output) }
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 30000
+        connection.readTimeout = 180000
+        connection.setRequestProperty("User-Agent", "AquaRise-Android-Updater")
+        connection.setRequestProperty("Accept", "application/octet-stream")
+        val responseCode = connection.responseCode
+        if (responseCode !in 200..299) {
+            throw IllegalStateException("APK download failed (HTTP $responseCode). Please retry on a stable internet connection.")
         }
-        if (apkFile.length() < 1_000_000L) {
-            apkFile.delete()
-            throw IllegalStateException("Downloaded APK looks incomplete. Please retry.")
+        val contentType = connection.contentType.orEmpty()
+        if (contentType.contains("text/html", ignoreCase = true)) {
+            throw IllegalStateException("GitHub returned a web page instead of the APK. Please try again later.")
+        }
+        val totalBytes = connection.contentLengthLong
+        var downloaded = 0L
+        tempFile.delete()
+        connection.inputStream.buffered().use { input ->
+            FileOutputStream(tempFile).buffered().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    downloaded += count
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        onProgress(downloaded, totalBytes)
+                    }
+                }
+                output.flush()
+            }
+        }
+        if (downloaded < 1_000_000L || (totalBytes > 0L && downloaded != totalBytes)) {
+            tempFile.delete()
+            throw IllegalStateException("APK download was incomplete ($downloaded of $totalBytes bytes). Please retry.")
+        }
+        if (apkFile.exists() && !apkFile.delete()) {
+            tempFile.delete()
+            throw IllegalStateException("Could not replace the previous update file.")
+        }
+        if (!tempFile.renameTo(apkFile)) {
+            tempFile.copyTo(apkFile, overwrite = true)
+            tempFile.delete()
         }
         apkFile
-    } finally { connection.disconnect() }
+    } catch (e: java.net.SocketTimeoutException) {
+        tempFile.delete()
+        throw IllegalStateException("Download timed out. Check your internet connection and tap Download and Update again.")
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private suspend fun analyzePlant(bitmap: Bitmap, apiKey: String): String = withContext(Dispatchers.IO) {
