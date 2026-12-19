@@ -34,6 +34,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes || true
-          git push origin :refs/tags/latest || true
-          gh release create latest app/build/outputs/apk/debug/app-debug.apk --title "Plant Health AI - Latest Build" --notes "versionCode=${GITHUB_RUN_NUMBER}\nAutomatically built from commit ${GITHUB_SHA}." --latest
+          RELEASE_TAG="build-${GITHUB_RUN_NUMBER}"
+          gh release create "${RELEASE_TAG}" app/build/outputs/apk/debug/app-debug.apk --title "Plant Health AI - Build ${GITHUB_RUN_NUMBER}" --notes "versionCode=${GITHUB_RUN_NUMBER}
+          Automatically built from commit ${GITHUB_SHA}." --latest
