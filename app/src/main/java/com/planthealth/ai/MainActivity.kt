@@ -57,8 +57,6 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlantHealthApp(context: Context) {
-    val prefs = remember { context.getSharedPreferences("plant_ai", Context.MODE_PRIVATE) }
-    var apiKey by remember { mutableStateOf(prefs.getString("gemini_key", "") ?: "") }
     var showSettings by remember { mutableStateOf(false) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var result by remember { mutableStateOf("") }
@@ -176,15 +174,15 @@ fun PlantHealthApp(context: Context) {
                 Button(
                     onClick = {
                         val photo = bitmap
-                        if (photo != null && apiKey.isNotBlank()) {
+                        if (photo != null) {
                             loading = true; error = ""; result = ""
                             scope.launch {
-                                try { result = analyzePlant(photo, apiKey) }
+                                try { result = analyzePlant(photo) }
                                 catch (e: Exception) { error = e.message ?: "Analysis failed. Please try again." }
                                 finally { loading = false }
                             }
                         } else if (photo == null) error = "Please take or choose a plant photo first."
-                        else error = "Add your Gemini API key in Settings to enable online AI analysis."
+                        else error = "Please take or choose a plant photo first."
                     },
                     enabled = !loading,
                     modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -214,21 +212,16 @@ fun PlantHealthApp(context: Context) {
             }
         }
         if (showSettings) {
-            var draft by remember { mutableStateOf(apiKey) }
             AlertDialog(
                 onDismissRequest = { showSettings = false },
                 title = { Text("AI Settings") },
                 text = {
-                    Column {
-                        Text("Add your Google Gemini API key to enable online photo analysis.", fontSize = 13.sp)
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(value = draft, onValueChange = { draft = it }, label = { Text("Gemini API key") }, singleLine = true)
-                        Spacer(Modifier.height(6.dp))
-                        Text("The key is stored on this device only. Do not share it with anyone.", fontSize = 11.sp, color = Color.Gray)
-                    }
+                    Text(
+                        "Online plant analysis is securely connected. The service key is stored on the server and is not saved in this app.",
+                        fontSize = 13.sp
+                    )
                 },
-                confirmButton = { TextButton(onClick = { apiKey = draft.trim(); prefs.edit().putString("gemini_key", apiKey).apply(); showSettings = false }) { Text("Save") } },
-                dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Cancel") } }
+                confirmButton = { TextButton(onClick = { showSettings = false }) { Text("OK") } }
             )
         }
     }
@@ -276,33 +269,36 @@ private fun enqueueUpdateDownload(context: Context, downloadUrl: String): Long {
     return manager.enqueue(request)
 }
 
-private suspend fun analyzePlant(bitmap: Bitmap, apiKey: String): String = withContext(Dispatchers.IO) {
-    val scaled = Bitmap.createScaledBitmap(bitmap, minOf(bitmap.width, 1024), (bitmap.height * (minOf(bitmap.width, 1024).toFloat() / bitmap.width)).toInt().coerceAtLeast(1), true)
+private suspend fun analyzePlant(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
+    val scaledWidth = minOf(bitmap.width, 1024)
+    val scaledHeight = (bitmap.height * (scaledWidth.toFloat() / bitmap.width)).toInt().coerceAtLeast(1)
+    val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
     val output = ByteArrayOutputStream()
     scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)
     val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-    val prompt = """You are a careful plant-health assistant. Examine this plant photo. Give: 1) Overall visible condition (Healthy / Possible issue / Unclear), 2) plant identification if reasonably possible, 3) visible symptoms, 4) likely causes or disease possibilities (never claim certainty from one photo), 5) practical safe care steps, 6) what extra photo or information would help. If the image is not a plant or is too unclear, say so. Do not invent confidence percentages. Mention that watering/fertilizer changes should be gradual and depend on the plant and soil. Use simple language and concise headings."""
-    val body = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", org.json.JSONArray()
-        .put(JSONObject().put("text", prompt))
-        .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", encoded))))))
-    val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey").openConnection() as HttpURLConnection)
+
+    val body = JSONObject()
+        .put("imageBase64", encoded)
+        .put("mimeType", "image/jpeg")
+
+    val connection = (URL("https://aquarise-plant-api.vercel.app/api/analyze").openConnection() as HttpURLConnection)
     try {
         connection.requestMethod = "POST"
         connection.connectTimeout = 20000
-        connection.readTimeout = 60000
+        connection.readTimeout = 90000
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("Accept", "application/json")
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val response = stream.bufferedReader().use { it.readText() }
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val json = runCatching { JSONObject(response) }.getOrNull()
         if (code !in 200..299) {
-            val message = runCatching { JSONObject(response).optJSONObject("error")?.optString("message") }.getOrNull()
-            throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "AI request failed (HTTP $code). Check your API key and internet.")
+            val message = json?.optString("error")?.takeIf { it.isNotBlank() }
+            throw IllegalStateException(message ?: "Plant analysis service failed (HTTP $code). Please try again.")
         }
-        val json = JSONObject(response)
-        json.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-            ?.let { parts -> (0 until parts.length()).joinToString("\n") { parts.getJSONObject(it).optString("text") } }
-            ?.takeIf { it.isNotBlank() } ?: "The AI could not read this image. Please try a clearer photo."
+        json?.optString("text")?.takeIf { it.isNotBlank() }
+            ?: "The AI could not read this image. Please try a clearer photo."
     } finally { connection.disconnect() }
 }
