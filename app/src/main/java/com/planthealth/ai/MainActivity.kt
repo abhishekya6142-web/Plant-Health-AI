@@ -3,6 +3,7 @@ package com.planthealth.ai
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.app.DownloadManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -114,16 +115,8 @@ fun PlantHealthApp(context: Context) {
                                     updateMessage = "Downloading update..."
                                     scope.launch {
                                         try {
-                                            val apk = downloadUpdate(context, info.downloadUrl) { downloaded, total ->
-                                                updateMessage = if (total > 0L) "Downloading: ${(downloaded * 100 / total).toInt()}%" else "Downloading: ${downloaded / 1024} KB"
-                                            }
-                                            val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", apk)
-                                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(uri, "application/vnd.android.package-archive")
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                            context.startActivity(installIntent)
-                                            updateMessage = "Download complete. Confirm installation in Android."
+                                            val downloadId = enqueueUpdateDownload(context, info.downloadUrl)
+                                            updateMessage = "Download started. Check your notification panel. Tap the notification when the APK is ready to install."
                                         } catch (e: Exception) {
                                             updateMessage = e.message ?: "Could not download update."
                                         } finally { updateDownloading = false }
@@ -268,68 +261,19 @@ private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withConte
     } finally { connection.disconnect() }
 }
 
-private suspend fun downloadUpdate(
-    context: Context,
-    downloadUrl: String,
-    onProgress: (Long, Long) -> Unit
-): File = withContext(Dispatchers.IO) {
-    val connection = (URL(downloadUrl).openConnection() as HttpURLConnection)
-    val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-        ?: throw IllegalStateException("Download folder is unavailable.")
-    val apkFile = File(targetDir, "plant-health-ai-update.apk")
-    val tempFile = File(targetDir, "plant-health-ai-update.apk.part")
-    try {
-        connection.requestMethod = "GET"
-        connection.instanceFollowRedirects = true
-        connection.connectTimeout = 30000
-        connection.readTimeout = 180000
-        connection.setRequestProperty("User-Agent", "AquaRise-Android-Updater")
-        connection.setRequestProperty("Accept", "application/octet-stream")
-        val responseCode = connection.responseCode
-        if (responseCode !in 200..299) {
-            throw IllegalStateException("APK download failed (HTTP $responseCode). Please retry on a stable internet connection.")
-        }
-        val contentType = connection.contentType.orEmpty()
-        if (contentType.contains("text/html", ignoreCase = true)) {
-            throw IllegalStateException("GitHub returned a web page instead of the APK. Please try again later.")
-        }
-        val totalBytes = connection.contentLengthLong
-        var downloaded = 0L
-        tempFile.delete()
-        connection.inputStream.buffered().use { input ->
-            FileOutputStream(tempFile).buffered().use { output ->
-                val buffer = ByteArray(32 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                    downloaded += count
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        onProgress(downloaded, totalBytes)
-                    }
-                }
-                output.flush()
-            }
-        }
-        if (downloaded < 1_000_000L || (totalBytes > 0L && downloaded != totalBytes)) {
-            tempFile.delete()
-            throw IllegalStateException("APK download was incomplete ($downloaded of $totalBytes bytes). Please retry.")
-        }
-        if (apkFile.exists() && !apkFile.delete()) {
-            tempFile.delete()
-            throw IllegalStateException("Could not replace the previous update file.")
-        }
-        if (!tempFile.renameTo(apkFile)) {
-            tempFile.copyTo(apkFile, overwrite = true)
-            tempFile.delete()
-        }
-        apkFile
-    } catch (e: java.net.SocketTimeoutException) {
-        tempFile.delete()
-        throw IllegalStateException("Download timed out. Check your internet connection and tap Download and Update again.")
-    } finally {
-        connection.disconnect()
+private fun enqueueUpdateDownload(context: Context, downloadUrl: String): Long {
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val request = DownloadManager.Request(Uri.parse(downloadUrl)).apply {
+        setTitle("AquaRise Plant Monitoring update")
+        setDescription("Downloading the latest app update")
+        setMimeType("application/vnd.android.package-archive")
+        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        setAllowedOverMetered(true)
+        setAllowedOverRoaming(false)
+        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AquaRise-update.apk")
+        addRequestHeader("User-Agent", "AquaRise-Android-Updater")
     }
+    return manager.enqueue(request)
 }
 
 private suspend fun analyzePlant(bitmap: Bitmap, apiKey: String): String = withContext(Dispatchers.IO) {
