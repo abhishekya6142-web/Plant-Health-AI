@@ -93,7 +93,7 @@ fun PlantHealthApp(context: Context) {
             TopAppBar(
                 title = { Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("🌿", fontSize = 25.sp); Spacer(Modifier.width(9.dp))
-                    Column { Text("Plant Health AI", fontWeight = FontWeight.Bold, color = Forest); Text("Your plant care companion", fontSize = 11.sp, color = Color.Gray) }
+                    Column { Text("AquaRise", fontWeight = FontWeight.Bold, color = Forest); Text("Plant Monitoring", fontSize = 11.sp, color = Color.Gray) }
                 } },
                 actions = { IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings", tint = Forest) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Cream)
@@ -105,7 +105,7 @@ fun PlantHealthApp(context: Context) {
                     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE4F3E8)), shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.padding(14.dp)) {
                             Text("A new version is available", color = Forest, fontWeight = FontWeight.Bold)
-                            Text("Update Plant Health AI to get the latest improvements.", color = Forest, fontSize = 12.sp)
+                            Text("Update AquaRise to get the latest improvements.", color = Forest, fontSize = 12.sp)
                             Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = {
