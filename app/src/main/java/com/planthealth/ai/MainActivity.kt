@@ -35,6 +35,7 @@ import android.util.Base64
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,7 +134,7 @@ fun PlantHealthApp(context: Context) {
                                         updateMessage = ""
                                         scope.launch {
                                             try {
-                                                downloadedApk = downloadUpdateApk(context, info.apkUrl) { value -> updateProgress = value }
+                                                downloadedApk = downloadUpdateApk(context, info.apkUrl, info.sha256) { value -> updateProgress = value }
                                             } catch (e: Exception) {
                                                 updateError = e.message ?: "Update download failed. Please try again."
                                             } finally {
@@ -260,7 +261,7 @@ fun PlantHealthApp(context: Context) {
     }
 }
 
-private data class UpdateInfo(val versionCode: Int, val releaseUrl: String, val apkUrl: String)
+private data class UpdateInfo(val versionCode: Int, val releaseUrl: String, val apkUrl: String, val sha256: String)
 
 private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withContext(Dispatchers.IO) {
     val connection = (URL("https://api.github.com/repos/abhishekya6142-web/Plant-Health-AI/releases/latest").openConnection() as HttpURLConnection)
@@ -275,6 +276,8 @@ private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withConte
         val version = Regex("versionCode=(\\d+)").find(release.optString("body"))?.groupValues?.get(1)?.toIntOrNull()
             ?: return@withContext null
         val releaseUrl = release.optString("html_url")
+        val expectedSha256 = Regex("sha256=([a-fA-F0-9]{64})").find(release.optString("body"))?.groupValues?.get(1)?.lowercase()
+            ?: return@withContext null
         val assets = release.optJSONArray("assets") ?: return@withContext null
         var apkUrl = ""
         for (i in 0 until assets.length()) {
@@ -286,11 +289,11 @@ private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withConte
         }
         if (version > currentVersion &&
             releaseUrl.startsWith("https://github.com/") &&
-            apkUrl.startsWith("https://github.com/")) UpdateInfo(version, releaseUrl, apkUrl) else null
+            apkUrl.startsWith("https://github.com/")) UpdateInfo(version, releaseUrl, apkUrl, expectedSha256) else null
     } finally { connection.disconnect() }
 }
 
-private suspend fun downloadUpdateApk(context: Context, url: String, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+private suspend fun downloadUpdateApk(context: Context, url: String, expectedSha256: String, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
     require(url.startsWith("https://github.com/")) { "The update download URL is not trusted." }
     val connection = (URL(url).openConnection() as HttpURLConnection)
     val appDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
@@ -322,6 +325,20 @@ private suspend fun downloadUpdateApk(context: Context, url: String, onProgress:
             apkFile.delete()
             throw IllegalStateException("Downloaded update is not a valid APK file.")
         } }
+        val digest = MessageDigest.getInstance("SHA-256")
+        apkFile.inputStream().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+            apkFile.delete()
+            throw IllegalStateException("Update file verification failed. Please download it again.")
+        }
         withContext(Dispatchers.Main) { onProgress(100) }
         apkFile
     } catch (e: Exception) {
