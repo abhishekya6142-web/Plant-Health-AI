@@ -47,6 +47,55 @@ public sealed class MainForm : Form
         cameraTimer.Tick += CameraTimer_Tick;
     }
 
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,
+            Color.FromArgb(5, 24, 24), Color.FromArgb(13, 39, 30), 25f))
+            g.FillRectangle(bg, ClientRectangle);
+
+        // Soft, colourful botanical artwork painted into the desktop background.
+        DrawBotanicalBranch(g, new PointF(Width - 115, Height + 20), -145f, 390f,
+            new[] { Color.FromArgb(155, 218, 89), Color.FromArgb(74, 176, 112), Color.FromArgb(218, 170, 76), Color.FromArgb(117, 190, 170) });
+        DrawBotanicalBranch(g, new PointF(Width - 25, Height * .62f), -125f, 270f,
+            new[] { Color.FromArgb(91, 190, 126), Color.FromArgb(197, 151, 78), Color.FromArgb(151, 207, 101) });
+        DrawBotanicalBranch(g, new PointF(18, Height - 5), -42f, 230f,
+            new[] { Color.FromArgb(68, 160, 112), Color.FromArgb(187, 177, 82), Color.FromArgb(92, 188, 151) });
+        using var haze = new SolidBrush(Color.FromArgb(18, 102, 171, 116));
+        g.FillEllipse(haze, Width - 520, 80, 520, 420);
+    }
+
+    private static void DrawBotanicalBranch(Graphics g, PointF origin, float angle, float length, Color[] colours)
+    {
+        var radians = angle * Math.PI / 180.0;
+        var end = new PointF(origin.X + (float)Math.Cos(radians) * length, origin.Y + (float)Math.Sin(radians) * length);
+        using (var stem = new Pen(Color.FromArgb(125, 114, 170, 111), 3f))
+            g.DrawBezier(stem, origin, new PointF(origin.X - 65, origin.Y - length * .28f),
+                new PointF(end.X + 55, end.Y + length * .28f), end);
+        for (int i = 0; i < 7; i++)
+        {
+            float t = (i + 1) / 8f;
+            var x = origin.X + (end.X - origin.X) * t;
+            var y = origin.Y + (end.Y - origin.Y) * t;
+            var side = i % 2 == 0 ? -1f : 1f;
+            var leafAngle = radians + side * 0.88f;
+            var w = 42f + (i % 3) * 9f;
+            var h = 18f + (i % 2) * 7f;
+            var state = g.Save();
+            g.TranslateTransform(x, y);
+            g.RotateTransform((float)(leafAngle * 180.0 / Math.PI));
+            using var path = new System.Drawing.Drawing2D.GraphicsPath();
+            path.AddBezier(-w / 2, 0, -w / 3, -h, w / 3, -h, w / 2, 0);
+            path.AddBezier(w / 2, 0, w / 3, h, -w / 3, h, -w / 2, 0);
+            using var brush = new SolidBrush(Color.FromArgb(90, colours[i % colours.Length]));
+            g.FillPath(brush, path);
+            using var vein = new Pen(Color.FromArgb(100, 225, 235, 175), 1f);
+            g.DrawLine(vein, -w / 2, 0, w / 2, 0);
+            g.Restore(state);
+        }
+    }
+
     private void BuildInterface()
     {
         var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Canvas, Padding = new Padding(30, 18, 30, 20) };
