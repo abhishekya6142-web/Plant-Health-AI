@@ -17,12 +17,12 @@ public sealed class MainForm : Form
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(120) };
     private readonly PictureBox preview = new();
     private readonly Label status = new();
-    private readonly Label report = new();
-    private readonly Label confidenceValue = new();
-    private readonly Label confidenceCaption = new();
-    private readonly Button analyseButton = new();
-    private readonly Button cameraButton = new();
-    private readonly Button captureButton = new();
+    private Label report = new();
+    private Label confidenceValue = new();
+    private Label confidenceCaption = new();
+    private Button analyseButton = new();
+    private Button cameraButton = new();
+    private Button captureButton = new();
     private readonly System.Windows.Forms.Timer cameraTimer = new() { Interval = 33 };
     private VideoCapture? camera;
     private Mat? currentFrame;
