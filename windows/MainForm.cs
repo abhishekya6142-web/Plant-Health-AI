@@ -2,7 +2,10 @@ using System.Drawing;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
-using OpenCvSharp;
+using VideoCapture = OpenCvSharp.VideoCapture;
+using VideoCaptureAPIs = OpenCvSharp.VideoCaptureAPIs;
+using Mat = OpenCvSharp.Mat;
+using Cv2 = OpenCvSharp.Cv2;
 using OpenCvSharp.Extensions;
 
 namespace AquaRise.Windows;
