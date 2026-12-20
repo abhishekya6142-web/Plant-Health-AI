@@ -1,0 +1,52 @@
+name: Build AquaRise Windows App
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aquarise-windows-build
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish self-contained Windows app
+        run: dotnet publish windows/AquaRise.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler not found at $iscc" }
+          & $iscc "windows/installer/AquaRise.iss" "/DAppVersion=1.0.0" "/DSourceDir=$((Resolve-Path publish).Path)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AquaRise-Windows-Installer
+          path: dist/AquaRise-Plant-Monitoring-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload portable app
+        uses: actions/upload-artifact@v4
+        with:
+          name: AquaRise-Windows-Portable
+          path: publish/
+          if-no-files-found: error
+          retention-days: 30
