@@ -133,7 +133,7 @@ fun PlantHealthApp(context: Context) {
                                         updateMessage = ""
                                         scope.launch {
                                             try {
-                                                downloadedApk = downloadUpdateApk(info.apkUrl) { value -> updateProgress = value }
+                                                downloadedApk = downloadUpdateApk(context, info.apkUrl) { value -> updateProgress = value }
                                             } catch (e: Exception) {
                                                 updateError = e.message ?: "Update download failed. Please try again."
                                             } finally {
@@ -290,12 +290,11 @@ private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withConte
     } finally { connection.disconnect() }
 }
 
-private suspend fun downloadUpdateApk(url: String, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+private suspend fun downloadUpdateApk(context: Context, url: String, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
     require(url.startsWith("https://github.com/")) { "The update download URL is not trusted." }
     val connection = (URL(url).openConnection() as HttpURLConnection)
-    val targetDir = File(Environment.getExternalStorageDirectory().absolutePath + "/Android/data/" + "com.planthealth.ai" + "/files/Download")
-    // Prefer the app-specific external directory; it does not require broad storage access.
-    val appDir = targetDir.also { it.mkdirs() }
+    val appDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
+    if (!appDir.exists() && !appDir.mkdirs()) throw IllegalStateException("Could not create the update download folder.")
     val apkFile = File(appDir, "aquarise-update.apk")
     try {
         connection.instanceFollowRedirects = true
