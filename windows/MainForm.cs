@@ -273,7 +273,7 @@ public sealed class MainForm : Form
             status.Text = "Analysis complete";
         }
         catch (TaskCanceledException) { report.Text = "The request timed out. Please check your internet connection and try again."; status.Text = "Timed out"; }
-        catch (Exception ex) { report.Text = ex.Message; status.Text = "Could not analyse photo"; confidenceValue.Text = "—"; confidenceCaption.Text = "Analysis incomplete"; }
+        catch (Exception ex) { report.Text = ex.Message; status.Text = "Could not analyse photo"; }
         finally { analyseButton.Enabled = true; }
     }
 
