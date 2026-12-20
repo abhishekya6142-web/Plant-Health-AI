@@ -29,7 +29,12 @@ import android.net.Uri
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.util.Base64
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +65,10 @@ fun PlantHealthApp(context: Context) {
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateChecking by remember { mutableStateOf(true) }
     var updateMessage by remember { mutableStateOf("") }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableIntStateOf(0) }
+    var downloadedApk by remember { mutableStateOf<File?>(null) }
+    var updateError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -100,18 +109,57 @@ fun PlantHealthApp(context: Context) {
                             Text("A new version is available", color = Forest, fontWeight = FontWeight.Bold)
                             Text("Update AquaRise to get the latest improvements.", color = Forest, fontSize = 12.sp)
                             Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = {
-                                    val info = updateInfo ?: return@Button
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl))
-                                    context.startActivity(intent)
-                                    updateMessage = "GitHub release page opened. Download the APK there and install it manually."
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Open official update page")
+                            if (downloadedApk != null) {
+                                Button(
+                                    onClick = {
+                                        try {
+                                            openApkInstaller(context, downloadedApk!!)
+                                            updateMessage = "Android installer opened. Review the app details and approve the installation if you want to update."
+                                            updateError = ""
+                                        } catch (e: Exception) {
+                                            updateError = e.message ?: "Could not open Android installer."
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Install downloaded update") }
+                            } else {
+                                Button(
+                                    enabled = !updateDownloading,
+                                    onClick = {
+                                        val info = updateInfo ?: return@Button
+                                        updateDownloading = true
+                                        updateProgress = 0
+                                        updateError = ""
+                                        updateMessage = ""
+                                        scope.launch {
+                                            try {
+                                                downloadedApk = downloadUpdateApk(info.apkUrl) { value -> updateProgress = value }
+                                            } catch (e: Exception) {
+                                                updateError = e.message ?: "Update download failed. Please try again."
+                                            } finally {
+                                                updateDownloading = false
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (updateDownloading) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Downloading update...")
+                                    } else Text("Download update")
+                                }
+                            }
+                            if (updateDownloading) {
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(
+                                    progress = { updateProgress / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("$updateProgress%", color = Forest, fontSize = 12.sp)
                             }
                             if (updateMessage.isNotBlank()) Text(updateMessage, color = Forest, fontSize = 12.sp)
+                            if (updateError.isNotBlank()) Text(updateError, color = Color(0xFFB3261E), fontSize = 12.sp)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -212,23 +260,89 @@ fun PlantHealthApp(context: Context) {
     }
 }
 
-private data class UpdateInfo(val versionCode: Int, val releaseUrl: String)
+private data class UpdateInfo(val versionCode: Int, val releaseUrl: String, val apkUrl: String)
 
 private suspend fun checkForUpdate(currentVersion: Int): UpdateInfo? = withContext(Dispatchers.IO) {
     val connection = (URL("https://api.github.com/repos/abhishekya6142-web/Plant-Health-AI/releases/latest").openConnection() as HttpURLConnection)
     try {
         connection.requestMethod = "GET"
-        connection.connectTimeout = 10000
-        connection.readTimeout = 10000
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
         connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("User-Agent", "AquaRise-Plant-Monitoring")
         if (connection.responseCode !in 200..299) return@withContext null
         val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        val releaseBody = release.optString("body")
-        val version = Regex("versionCode=(\\d+)").find(releaseBody)?.groupValues?.get(1)?.toIntOrNull()
+        val version = Regex("versionCode=(\\d+)").find(release.optString("body"))?.groupValues?.get(1)?.toIntOrNull()
             ?: return@withContext null
         val releaseUrl = release.optString("html_url")
-        if (version > currentVersion && releaseUrl.startsWith("https://github.com/")) UpdateInfo(version, releaseUrl) else null
+        val assets = release.optJSONArray("assets") ?: return@withContext null
+        var apkUrl = ""
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            if (asset.optString("name") == "app-debug.apk") {
+                apkUrl = asset.optString("browser_download_url")
+                break
+            }
+        }
+        if (version > currentVersion &&
+            releaseUrl.startsWith("https://github.com/") &&
+            apkUrl.startsWith("https://github.com/")) UpdateInfo(version, releaseUrl, apkUrl) else null
     } finally { connection.disconnect() }
+}
+
+private suspend fun downloadUpdateApk(url: String, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+    require(url.startsWith("https://github.com/")) { "The update download URL is not trusted." }
+    val connection = (URL(url).openConnection() as HttpURLConnection)
+    val targetDir = File(Environment.getExternalStorageDirectory().absolutePath + "/Android/data/" + "com.planthealth.ai" + "/files/Download")
+    // Prefer the app-specific external directory; it does not require broad storage access.
+    val appDir = targetDir.also { it.mkdirs() }
+    val apkFile = File(appDir, "aquarise-update.apk")
+    try {
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 20000
+        connection.readTimeout = 60000
+        connection.setRequestProperty("User-Agent", "AquaRise-Plant-Monitoring")
+        val code = connection.responseCode
+        if (code !in 200..299) throw IllegalStateException("Update download failed (HTTP $code).")
+        val total = connection.contentLengthLong
+        connection.inputStream.use { input ->
+            FileOutputStream(apkFile).use { output ->
+                val buffer = ByteArray(32 * 1024)
+                var received = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    received += count
+                    if (total > 0) withContext(Dispatchers.Main) { onProgress(((received * 100) / total).toInt().coerceIn(0, 100)) }
+                }
+            }
+        }
+        val header = ByteArray(2)
+        apkFile.inputStream().use { if (it.read(header) != 2 || header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {
+            apkFile.delete()
+            throw IllegalStateException("Downloaded update is not a valid APK file.")
+        } }
+        withContext(Dispatchers.Main) { onProgress(100) }
+        apkFile
+    } catch (e: Exception) {
+        apkFile.delete()
+        throw e
+    } finally { connection.disconnect() }
+}
+
+private fun openApkInstaller(context: Context, apkFile: File) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+        context.startActivity(settingsIntent)
+        throw IllegalStateException("Allow installs from this app in Android settings, return to AquaRise, then tap Install downloaded update.")
+    }
+    val apkUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(apkUri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(installIntent)
 }
 
 private suspend fun analyzePlant(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
