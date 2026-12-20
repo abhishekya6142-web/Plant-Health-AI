@@ -16,7 +16,7 @@ public sealed class MainForm : Form
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(120) };
     private readonly PictureBox preview = new();
     private readonly Label status = new();
-    private Label report = new();
+    private RichTextBox report = new();
     private Button analyseButton = new();
     private Button cameraButton = new();
     private Button captureButton = new();
@@ -26,8 +26,8 @@ public sealed class MainForm : Form
     private byte[]? selectedBytes;
     private string selectedMimeType = "image/jpeg";
 
-    private static readonly Color Canvas = Color.FromArgb(5, 17, 22);
-    private static readonly Color Card = Color.FromArgb(20, 48, 43);
+    private static readonly Color Canvas = Color.FromArgb(18, 38, 31);
+    private static readonly Color Card = Color.FromArgb(31, 64, 51);
     private static readonly Color CardLight = Color.FromArgb(27, 67, 52);
     private static readonly Color Green = Color.FromArgb(25, 224, 119);
     private static readonly Color Mint = Color.FromArgb(153, 255, 198);
@@ -52,7 +52,7 @@ public sealed class MainForm : Form
         var g = e.Graphics;
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle,
-            Color.FromArgb(5, 24, 24), Color.FromArgb(13, 39, 30), 25f))
+            Color.FromArgb(25, 55, 40), Color.FromArgb(45, 83, 54), 25f))
             g.FillRectangle(bg, ClientRectangle);
 
         // Soft, colourful botanical artwork painted into the desktop background.
@@ -62,7 +62,7 @@ public sealed class MainForm : Form
             new[] { Color.FromArgb(91, 190, 126), Color.FromArgb(197, 151, 78), Color.FromArgb(151, 207, 101) });
         DrawBotanicalBranch(g, new PointF(18, Height - 5), -42f, 230f,
             new[] { Color.FromArgb(68, 160, 112), Color.FromArgb(187, 177, 82), Color.FromArgb(92, 188, 151) });
-        using var haze = new SolidBrush(Color.FromArgb(18, 102, 171, 116));
+        using var haze = new SolidBrush(Color.FromArgb(30, 146, 190, 118));
         g.FillEllipse(haze, Width - 520, 80, 520, 420);
     }
 
@@ -88,7 +88,7 @@ public sealed class MainForm : Form
             using var path = new System.Drawing.Drawing2D.GraphicsPath();
             path.AddBezier(-w / 2, 0, -w / 3, -h, w / 3, -h, w / 2, 0);
             path.AddBezier(w / 2, 0, w / 3, h, -w / 3, h, -w / 2, 0);
-            using var brush = new SolidBrush(Color.FromArgb(90, colours[i % colours.Length]));
+            using var brush = new SolidBrush(Color.FromArgb(125, colours[i % colours.Length]));
             g.FillPath(brush, path);
             using var vein = new Pen(Color.FromArgb(100, 225, 235, 175), 1f);
             g.DrawLine(vein, -w / 2, 0, w / 2, 0);
@@ -142,7 +142,7 @@ public sealed class MainForm : Form
         left.Controls.Add(actions, 0, 2);
 
         var reportCard = MakeCard(); reportCard.Padding = new Padding(18);
-        report = new Label { Text = "Your plant health report will appear here after analysis.", Dock = DockStyle.Fill, ForeColor = Color.FromArgb(235, 245, 235), Font = new Font("Segoe UI", 10), AutoEllipsis = true };
+        report = new RichTextBox { Text = "Your plant health report will appear here after analysis.", Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Card, ForeColor = Color.FromArgb(245, 250, 242), Font = new Font("Segoe UI", 12), DetectUrls = false, ScrollBars = RichTextBoxScrollBars.Vertical, WordWrap = true, HideSelection = false };
         reportCard.Controls.Add(report);
         left.Controls.Add(reportCard, 0, 3);
 
@@ -153,13 +153,14 @@ public sealed class MainForm : Form
 
         var health = MakeCard(); health.Padding = new Padding(20);
         health.Controls.Add(new Label { Text = "🛡  PLANT HEALTH STATUS", Dock = DockStyle.Top, Height = 40, ForeColor = Color.White, Font = new Font("Segoe UI", 11, FontStyle.Bold) });
-        health.Controls.Add(new Label { Text = "🌱", Dock = DockStyle.Fill, ForeColor = Green, Font = new Font("Segoe UI", 58), TextAlign = ContentAlignment.MiddleCenter });
-        health.Controls.Add(new Label { Text = "Awaiting analysis", Dock = DockStyle.Bottom, Height = 38, ForeColor = Mint, Font = new Font("Segoe UI", 13, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter });
+        var plantComparison = new PlantComparisonPanel { Dock = DockStyle.Fill, BackColor = Color.Transparent };
+        health.Controls.Add(plantComparison);
+        health.Controls.Add(new Label { Text = "HEALTHY  •  POSSIBLE ISSUE", Dock = DockStyle.Bottom, Height = 30, ForeColor = Mint, Font = new Font("Segoe UI", 10, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter });
         right.Controls.Add(health, 0, 0);
 
         var tips = MakeCard(); tips.Padding = new Padding(20); tips.Margin = new Padding(5, 12, 5, 5);
         tips.Controls.Add(new Label { Text = "☼  QUICK TIPS", Dock = DockStyle.Top, Height = 40, ForeColor = Color.White, Font = new Font("Segoe UI", 11, FontStyle.Bold) });
-        tips.Controls.Add(new Label { Text = "• Keep plants in suitable light.\n\n• Water according to the plant's needs.\n\n• Check leaves regularly.", Dock = DockStyle.Fill, ForeColor = Muted, Font = new Font("Segoe UI", 10) });
+        tips.Controls.Add(new Label { Text = "•  Keep plants in suitable light.\n\n•  Water to suit plant needs.\n\n•  Check leaves regularly.", Dock = DockStyle.Fill, ForeColor = Color.FromArgb(235, 247, 230), Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold), Padding = new Padding(2, 8, 2, 0) });
         right.Controls.Add(tips, 0, 1);
 
         main.Controls.Add(new Label { Text = "🌿  AquaRise Plant Monitoring                                      Healthy Plants  •  A Healthier Planet", Dock = DockStyle.Fill, ForeColor = Muted, Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleLeft }, 0, 2);
@@ -197,6 +198,48 @@ public sealed class MainForm : Form
             p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure(); return p;
+        }
+    }
+
+    private sealed class PlantComparisonPanel : Panel
+    {
+        public PlantComparisonPanel() { DoubleBuffered = true; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            DrawPlant(g, Width * .27f, Height * .53f, true);
+            DrawPlant(g, Width * .73f, Height * .53f, false);
+            using var divider = new Pen(Color.FromArgb(95, 170, 205, 150), 1f);
+            g.DrawLine(divider, Width / 2f, 12, Width / 2f, Height - 12);
+        }
+        private static void DrawPlant(Graphics g, float cx, float cy, bool healthy)
+        {
+            using var stem = new Pen(Color.FromArgb(210, 119, 160, 83), 5f);
+            g.DrawBezier(stem, cx, cy + 48, cx - 4, cy + 15, cx + 3, cy - 18, cx, cy - 52);
+            var colors = healthy
+                ? new[] { Color.FromArgb(115, 205, 92), Color.FromArgb(73, 168, 91), Color.FromArgb(151, 214, 104), Color.FromArgb(64, 145, 79) }
+                : new[] { Color.FromArgb(180, 160, 105), Color.FromArgb(151, 133, 83), Color.FromArgb(196, 172, 111), Color.FromArgb(127, 135, 79) };
+            for (int i = 0; i < 4; i++)
+            {
+                float side = i % 2 == 0 ? -1f : 1f;
+                float y = cy - 25 + (i / 2) * 31;
+                var leaf = new RectangleF(cx + (side < 0 ? -39 : 4), y, 39, 20);
+                using var brush = new SolidBrush(colors[i]);
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                path.AddBezier(leaf.Left, leaf.Top + 10, leaf.Left + 8, leaf.Top - 8, leaf.Right - 6, leaf.Top - 5, leaf.Right, leaf.Top + 10);
+                path.AddBezier(leaf.Right, leaf.Top + 10, leaf.Right - 6, leaf.Bottom + 7, leaf.Left + 8, leaf.Bottom + 8, leaf.Left, leaf.Top + 10);
+                g.FillPath(brush, path);
+            }
+            using var pot = new SolidBrush(Color.FromArgb(190, 184, 127, 83));
+            g.FillPolygon(pot, new[] { new PointF(cx - 20, cy + 49), new PointF(cx + 20, cy + 49), new PointF(cx + 15, cy + 70), new PointF(cx - 15, cy + 70) });
+            if (!healthy)
+            {
+                using var spots = new SolidBrush(Color.FromArgb(180, 105, 86, 48));
+                g.FillEllipse(spots, cx - 25, cy - 18, 7, 6);
+                g.FillEllipse(spots, cx + 13, cy + 4, 6, 5);
+            }
         }
     }
 
