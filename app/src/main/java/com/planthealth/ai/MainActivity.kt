@@ -311,7 +311,7 @@ private fun AquaRiseIntroOverlay(onFinished: () -> Unit, onSkip: () -> Unit) {
     LaunchedEffect(finished) { if (finished) onFinished() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { viewContext -> PlayerView(viewContext).apply { useController = false; this.player = player } }, modifier = Modifier.fillMaxSize(), update = { it.player = player })
-        Button(onClick = { player.pause(); onSkip() }, modifier = Modifier.align(Alignment.BottomEnd).padding(22.dp), shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.buttonColors(containerColor = Forest)) { Text("Skip", color = Color.White) }
+        Button(onClick = { player.pause(); onSkip() }, modifier = Modifier.align(Alignment.BottomEnd).padding(22.dp), shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.buttonColors(containerColor = Forest)) { Text("Skip intro", color = Color.White) }
     }
 }
 
