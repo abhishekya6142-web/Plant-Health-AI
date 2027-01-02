@@ -104,7 +104,6 @@ fun PlantHealthApp(context: Context) {
     var chatInput by remember { mutableStateOf("") }
     var chat by remember { mutableStateOf(listOf<Pair<String,String>>()) }
     var chatBusy by remember { mutableStateOf(false) }
-    var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> bitmap = BitmapFactory.decodeStream(stream); result = ""; error = "" } }
@@ -156,10 +155,9 @@ fun PlantHealthApp(context: Context) {
             }
         })
     }
-    LaunchedEffect(running, interval) {
+    LaunchedEffect(running, interval, plantName, readings) {
         while (running) {
             delay(1000)
-            clockTick = System.currentTimeMillis()
             if (nextCapture > 0 && System.currentTimeMillis() >= nextCapture && !liveBusy) {
                 nextCapture = System.currentTimeMillis() + interval * 60000L
                 captureLive()
