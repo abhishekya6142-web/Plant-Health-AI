@@ -104,9 +104,13 @@ fun PlantHealthApp(context: Context) {
     var liveBusy by remember { mutableStateOf(false) }
     var liveMessage by remember { mutableStateOf("Monitoring is paused") }
     var chatInput by remember { mutableStateOf("") }
+    var chatPhoto by remember { mutableStateOf<Bitmap?>(null) }
     var chat by remember { mutableStateOf(listOf<Pair<String,String>>()) }
     var chatBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val chatGallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> chatPhoto = BitmapFactory.decodeStream(stream) } }
+    }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> bitmap = BitmapFactory.decodeStream(stream); result = ""; error = "" } }
     }
@@ -228,10 +232,10 @@ fun PlantHealthApp(context: Context) {
                             }
                         }
                     }, { bitmap = null; result = ""; error = "" })
-                    "Bot" -> AquaBotScreen(chat, chatInput, { chatInput = it }, chatBusy, {
+                    "Bot" -> AquaBotScreen(chat, chatInput, { chatInput = it }, chatPhoto, { chatGallery.launch("image/*") }, { chatPhoto = null }, chatBusy, {
                         val question = chatInput.trim()
                         if (question.isNotEmpty() && !chatBusy) {
-                            chatInput = ""; chatBusy = true; chat = chat + ("user" to question)
+                            chatInput = ""; chatBusy = true; chat = chat + ("user" to (question.ifBlank { "Please analyse this plant photo." } + if (chatPhoto != null) " [Plant photo attached]" else ""))
                             scope.launch {
                                 try {
                                     val contextData = buildString {
@@ -241,7 +245,8 @@ fun PlantHealthApp(context: Context) {
                                         scans.take(25).forEach { append(Date(it.time) + " | " + it.plant + " | " + it.report.take(500) + "\n") }
                                     }
                                     val messages = chat.map { JSONObject().put("role", it.first).put("text", it.second) }
-                                    chat = chat + ("model" to askAquaBot(messages, contextData))
+                                    chat = chat + ("model" to askAquaBot(messages, contextData, chatPhoto?.let { bitmapToBase64(it) }))
+                                    chatPhoto = null
                                 } catch (e: Exception) { chat = chat + ("model" to (e.message ?: "AquaBot could not reply.")) }
                                 finally { chatBusy = false }
                             }
@@ -438,20 +443,28 @@ private fun ScanScreen(bitmap: Bitmap?, camera: ()->Unit, gallery: ()->Unit, loa
     }
 }
 @Composable
-private fun AquaBotScreen(messages: List<Pair<String,String>>, input: String, setInput: (String)->Unit, busy: Boolean, send: ()->Unit, liveCount: Int, scanCount: Int) {
-    Column(Modifier.fillMaxSize().imePadding().padding(horizontal=13.dp,vertical=5.dp)) {
+private fun AquaBotScreen(messages: List<Pair<String,String>>, input: String, setInput: (String)->Unit, photo: Bitmap?, choosePhoto: ()->Unit, removePhoto: ()->Unit, busy: Boolean, send: ()->Unit, liveCount: Int, scanCount: Int) {
+    Column(Modifier.fillMaxSize().padding(horizontal=13.dp,vertical=5.dp)) {
         Text("AquaBot",color=Forest,fontSize=22.sp,fontWeight=FontWeight.Bold)
         Text("Plant assistant • Uses your saved monitoring and scan records",color=Color.Gray,fontSize=10.sp)
         Text(liveCount.toString()+" live records • "+scanCount+" manual scans",color=Leaf,fontSize=10.sp)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(vertical=10.dp, bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(start=0.dp, top=10.dp, end=0.dp, bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(messages.isEmpty()) item { Text("Ask about plant care, visible symptoms or your monitoring history.",Modifier.padding(12.dp),color=Forest) }
             items(messages) { m -> Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.first=="user")Arrangement.End else Arrangement.Start) {
                 Surface(color=if(m.first=="user")Color(0xFFDDEEDB) else Color.White,shape=RoundedCornerShape(16.dp)){Text(m.second,Modifier.widthIn(max=300.dp).padding(11.dp),color=Forest,fontSize=13.sp)}
             } }
         }
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            OutlinedTextField(input,setInput,Modifier.weight(1f),placeholder={Text("Ask AquaBot…")},maxLines=3)
-            IconButton(onClick=send,enabled=!busy&&input.isNotBlank()){if(busy)CircularProgressIndicator(Modifier.size(19.dp),strokeWidth=2.dp) else Icon(Icons.Filled.Send,"Send",tint=Forest)}
+        if(photo!=null) {
+            Row(Modifier.fillMaxWidth().padding(bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                Image(photo.asImageBitmap(),null,Modifier.size(58.dp),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                Text("Plant photo attached",Modifier.weight(1f).padding(start=9.dp),color=Forest,fontSize=12.sp)
+                IconButton(onClick=removePhoto){Icon(Icons.Filled.Close,"Remove photo",tint=Forest)}
+            }
+        }
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            IconButton(onClick=choosePhoto,enabled=!busy){Icon(Icons.Filled.AddPhotoAlternate,"Attach plant photo",tint=Forest)}
+            OutlinedTextField(value=input,onValueChange=setInput,modifier=Modifier.weight(1f),placeholder={Text("Ask AquaBot…")},maxLines=3,shape=RoundedCornerShape(26.dp))
+            IconButton(onClick=send,enabled=!busy&&(input.isNotBlank()||photo!=null)){if(busy)CircularProgressIndicator(Modifier.size(19.dp),strokeWidth=2.dp) else Icon(Icons.Filled.Send,"Send",tint=Forest)}
         }
     }
 }
@@ -510,9 +523,14 @@ private suspend fun analyseMonitor(b:Bitmap):JSONObject = withContext(Dispatcher
     val text=JSONObject(body).optString("text");val x=text.indexOf('{');val y=text.lastIndexOf('}');if(x<0||y<=x)throw IllegalStateException("AI monitoring response was unreadable.");JSONObject(text.substring(x,y+1))
     }finally{conn.disconnect()}
 }
-private suspend fun askAquaBot(messages:List<JSONObject>,context:String):String=withContext(Dispatchers.IO){
+private fun bitmapToBase64(bitmap: Bitmap): String {
+    val output = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
+    return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+}
+private suspend fun askAquaBot(messages:List<JSONObject>,context:String,imageBase64:String?=null):String=withContext(Dispatchers.IO){
     val a=JSONArray();messages.takeLast(10).forEach{a.put(it)};val conn=URL("https://aquarise-plant-api.vercel.app/api/assistant").openConnection() as HttpURLConnection
-    try{conn.requestMethod="POST";conn.connectTimeout=20000;conn.readTimeout=90000;conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json");conn.outputStream.use{it.write(JSONObject().put("messages",a).put("context",context).toString().toByteArray())}
+    try{conn.requestMethod="POST";conn.connectTimeout=20000;conn.readTimeout=90000;conn.doOutput=true;conn.setRequestProperty("Content-Type","application/json");conn.outputStream.use{it.write(JSONObject().put("messages",a).put("context",context).apply { if (!imageBase64.isNullOrBlank()) put("imageBase64", imageBase64) }.toString().toByteArray())}
     val code=conn.responseCode;val body=(if(code in 200..299)conn.inputStream else conn.errorStream)?.bufferedReader()?.use{it.readText()}.orEmpty();val j=runCatching{JSONObject(body)}.getOrNull();if(code !in 200..299)throw IllegalStateException(j?.optString("error")?:("AquaBot HTTP "+code));j?.optString("text")?.takeIf{it.isNotBlank()}?:"AquaBot could not answer."
     }finally{conn.disconnect()}
 }
