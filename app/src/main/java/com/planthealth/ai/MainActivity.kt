@@ -33,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -140,7 +141,7 @@ fun PlantHealthApp(context: Context) {
                         val r = analyseMonitor(photo)
                         val record = MonitorRecord(UUID.randomUUID().toString(), System.currentTimeMillis(),
                             plantName.ifBlank { r.optString("plant", "Unknown plant") }, r.optString("status", "Unclear"),
-                            r.optInt("health"), r.optInt("leaves"), r.optString("disease", "Not identified"),
+                            r.optInt("health"), r.optInt("leaves", -1), r.optString("disease", "Not identified"),
                             r.optString("advice", "Review the plant and capture another clear photo."),
                             r.optBoolean("fallen"), file.absolutePath)
                         readings = (readings + record).takeLast(500)
@@ -321,7 +322,17 @@ private fun LiveScreen(controller: LifecycleCameraController, owner: androidx.li
     interval: Int, setInterval: (Int)->Unit, running: Boolean, toggle: ()->Unit, next: Long, busy: Boolean, message: String,
     records: List<MonitorRecord>, capture: ()->Unit, history: ()->Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val remaining = if (running) ((next - System.currentTimeMillis()).coerceAtLeast(0) / 1000) else 0
+    var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(running, next) {
+        if (running) {
+            while (true) {
+                clockNow = System.currentTimeMillis()
+                if (clockNow >= next) break
+                delay(250)
+            }
+        }
+    }
+    val remaining = if (running) ((next - clockNow).coerceAtLeast(0) / 1000) else 0
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF0E4931))) {
@@ -428,11 +439,11 @@ private fun ScanScreen(bitmap: Bitmap?, camera: ()->Unit, gallery: ()->Unit, loa
 }
 @Composable
 private fun AquaBotScreen(messages: List<Pair<String,String>>, input: String, setInput: (String)->Unit, busy: Boolean, send: ()->Unit, liveCount: Int, scanCount: Int) {
-    Column(Modifier.fillMaxSize().padding(horizontal=13.dp,vertical=5.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal=13.dp,vertical=5.dp)) {
         Text("AquaBot",color=Forest,fontSize=22.sp,fontWeight=FontWeight.Bold)
         Text("Plant assistant • Uses your saved monitoring and scan records",color=Color.Gray,fontSize=10.sp)
         Text(liveCount.toString()+" live records • "+scanCount+" manual scans",color=Leaf,fontSize=10.sp)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(vertical=10.dp, bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             if(messages.isEmpty()) item { Text("Ask about plant care, visible symptoms or your monitoring history.",Modifier.padding(12.dp),color=Forest) }
             items(messages) { m -> Row(Modifier.fillMaxWidth(),horizontalArrangement=if(m.first=="user")Arrangement.End else Arrangement.Start) {
                 Surface(color=if(m.first=="user")Color(0xFFDDEEDB) else Color.White,shape=RoundedCornerShape(16.dp)){Text(m.second,Modifier.widthIn(max=300.dp).padding(11.dp),color=Forest,fontSize=13.sp)}
