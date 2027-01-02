@@ -234,7 +234,7 @@ fun PlantHealthApp(context: Context) {
                     }, { bitmap = null; result = ""; error = "" })
                     "Bot" -> AquaBotScreen(chat, chatInput, { chatInput = it }, chatPhoto, { chatGallery.launch("image/*") }, { chatPhoto = null }, chatBusy, {
                         val question = chatInput.trim()
-                        if (question.isNotEmpty() && !chatBusy) {
+                        if ((question.isNotEmpty() || chatPhoto != null) && !chatBusy) {
                             chatInput = ""; chatBusy = true; chat = chat + ("user" to (question.ifBlank { "Please analyse this plant photo." } + if (chatPhoto != null) " [Plant photo attached]" else ""))
                             scope.launch {
                                 try {
