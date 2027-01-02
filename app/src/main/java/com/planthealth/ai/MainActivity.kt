@@ -104,6 +104,7 @@ fun PlantHealthApp(context: Context) {
     var chatInput by remember { mutableStateOf("") }
     var chat by remember { mutableStateOf(listOf<Pair<String,String>>()) }
     var chatBusy by remember { mutableStateOf(false) }
+    var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let { context.contentResolver.openInputStream(it)?.use { stream -> bitmap = BitmapFactory.decodeStream(stream); result = ""; error = "" } }
@@ -135,7 +136,7 @@ fun PlantHealthApp(context: Context) {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 scope.launch {
                     try {
-                        val photo = BitmapFactory.decodeFile(file.absolutePath) ?: error("Could not read captured photo.")
+                        val photo = BitmapFactory.decodeFile(file.absolutePath) ?: throw IllegalStateException("Could not read captured photo.")
                         val r = analyseMonitor(photo)
                         val record = MonitorRecord(UUID.randomUUID().toString(), System.currentTimeMillis(),
                             plantName.ifBlank { r.optString("plant", "Unknown plant") }, r.optString("status", "Unclear"),
@@ -158,6 +159,7 @@ fun PlantHealthApp(context: Context) {
     LaunchedEffect(running, interval) {
         while (running) {
             delay(1000)
+            clockTick = System.currentTimeMillis()
             if (nextCapture > 0 && System.currentTimeMillis() >= nextCapture && !liveBusy) {
                 nextCapture = System.currentTimeMillis() + interval * 60000L
                 captureLive()
