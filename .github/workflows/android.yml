@@ -1,6 +1,8 @@
 name: Build Plant Health AI APK
 on:
   push:
+    branches: [ main, feature/android-windows-parity-glass-menu ]
+  pull_request:
     branches: [ main ]
   workflow_dispatch:
 permissions:
