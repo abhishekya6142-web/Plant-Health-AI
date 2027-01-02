@@ -69,25 +69,3 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
-
-// Bundle the same intro media used by the Windows app.
-val introRawDir = layout.projectDirectory.dir("src/main/res/raw").asFile
-tasks.register("downloadAquaRiseIntroAssets") {
-    val video = file("src/main/res/raw/aquarise_intro.mp4")
-    val audio = file("src/main/res/raw/aquarise_intro_audio.wav")
-    outputs.files(video, audio)
-    doLast {
-        introRawDir.mkdirs()
-        val assets = mapOf(
-            "https://raw.githubusercontent.com/abhishekya6142-web/Plant-Health-AI/main/windows/intro.mp4" to video,
-            "https://raw.githubusercontent.com/abhishekya6142-web/Plant-Health-AI/main/windows/intro.wav" to audio
-        )
-        assets.forEach { (url, destination) ->
-            if (!destination.exists() || destination.length() == 0L) {
-                URL(url).openStream().use { input -> destination.outputStream().use { output -> input.copyTo(output) } }
-            }
-            check(destination.exists() && destination.length() > 0L) { "AquaRise intro asset download failed: $url" }
-        }
-    }
-}
-tasks.named("preBuild").configure { dependsOn("downloadAquaRiseIntroAssets") }
