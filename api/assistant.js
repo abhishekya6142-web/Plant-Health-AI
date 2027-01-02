@@ -10,7 +10,7 @@ module.exports = async function handler(req, res) {
   try {
     const { imageBase64, messages, context } = req.body || {};
     let body;
-    if (imageBase64) {
+    if (imageBase64 && !(Array.isArray(messages) && messages.length)) {
       body = { contents: [{ parts: [{ text: MONITOR }, { inline_data: { mime_type: "image/jpeg", data: imageBase64 } }] }], generationConfig: { responseMimeType: "application/json" } };
     } else if (Array.isArray(messages) && messages.length) {
       const contents = messages.slice(-10).map((m) => ({ role: m.role === "model" ? "model" : "user", parts: [{ text: String(m.text).slice(0, 4000) }] }));
