@@ -444,7 +444,7 @@ private fun ScanScreen(bitmap: Bitmap?, camera: ()->Unit, gallery: ()->Unit, loa
 }
 @Composable
 private fun AquaBotScreen(messages: List<Pair<String,String>>, input: String, setInput: (String)->Unit, photo: Bitmap?, choosePhoto: ()->Unit, removePhoto: ()->Unit, busy: Boolean, send: ()->Unit, liveCount: Int, scanCount: Int) {
-    Column(Modifier.fillMaxSize().padding(horizontal=13.dp,vertical=5.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal=13.dp,vertical=5.dp)) {
         Text("AquaBot",color=Forest,fontSize=22.sp,fontWeight=FontWeight.Bold)
         Text("Plant assistant • Uses your saved monitoring and scan records",color=Color.Gray,fontSize=10.sp)
         Text(liveCount.toString()+" live records • "+scanCount+" manual scans",color=Leaf,fontSize=10.sp)
