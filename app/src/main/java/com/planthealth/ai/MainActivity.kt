@@ -57,6 +57,10 @@ import android.os.Environment
 import android.provider.Settings
 import android.util.Base64
 import androidx.core.content.FileProvider
+import androidx.media3.ui.PlayerView
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.Player
+import androidx.media3.common.MediaItem
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -83,6 +87,9 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlantHealthApp(context: Context) {
+    val introPrefs = remember(context) { context.getSharedPreferences("aquarise", Context.MODE_PRIVATE) }
+    var introEnabled by remember { mutableStateOf(introPrefs.getBoolean("intro_enabled", true)) }
+    var showIntro by remember { mutableStateOf(introEnabled) }
     var page by remember { mutableStateOf("Home") }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var result by remember { mutableStateOf("") }
@@ -171,6 +178,7 @@ fun PlantHealthApp(context: Context) {
         }
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = Forest, secondary = Leaf, background = Cream, surface = Color.White)) {
+        Box(Modifier.fillMaxSize()) {
         Scaffold(containerColor = Cream, bottomBar = {
             Surface(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp), shape = RoundedCornerShape(28.dp),
                 color = Color.White.copy(alpha = .82f), shadowElevation = 12.dp,
@@ -257,7 +265,7 @@ fun PlantHealthApp(context: Context) {
                     }, { item ->
                         readings = readings.filterNot { it.id == item.id }; File(item.image).delete(); saveMonitor(context, readings)
                     })
-                    "Settings" -> SettingsScreen(updateInfo, updateChecking, updateDownloading, updateProgress, downloadedApk,
+                    "Settings" -> SettingsScreen(introEnabled, { enabled -> introEnabled = enabled; introPrefs.edit().putBoolean("intro_enabled", enabled).apply() }, updateInfo, updateChecking, updateDownloading, updateProgress, downloadedApk,
                         updateMessage, updateError, {
                             val info = updateInfo
                             if (info != null && !updateDownloading) {
@@ -276,6 +284,34 @@ fun PlantHealthApp(context: Context) {
                 }
             }
         }
+        if (showIntro) AquaRiseIntroOverlay(onFinished = { showIntro = false }, onSkip = { showIntro = false })
+        }
+    }
+}
+
+@Composable
+private fun AquaRiseIntroOverlay(onFinished: () -> Unit, onSkip: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val player = remember(ctx) {
+        ExoPlayer.Builder(ctx).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.parse("android.resource://" + ctx.packageName + "/" + R.raw.aquarise_intro)))
+            repeatMode = Player.REPEAT_MODE_OFF
+            prepare()
+            playWhenReady = true
+        }
+    }
+    var finished by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) finished = true }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release() }
+    }
+    LaunchedEffect(finished) { if (finished) onFinished() }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { viewContext -> PlayerView(viewContext).apply { useController = false; this.player = player } }, modifier = Modifier.fillMaxSize(), update = { it.player = player })
+        Button(onClick = { player.pause(); onSkip() }, modifier = Modifier.align(Alignment.BottomEnd).padding(22.dp), shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.buttonColors(containerColor = Forest)) { Text("Skip", color = Color.White) }
     }
 }
 
@@ -485,9 +521,10 @@ private fun HistoryScreen(scans: List<ScanRecord>, records: List<MonitorRecord>,
     }
 }
 @Composable
-private fun SettingsScreen(update: UpdateInfo?, checking: Boolean, downloading: Boolean, progress: Int, downloaded: File?, message: String, error: String, download: ()->Unit, install: ()->Unit) {
+private fun SettingsScreen(introEnabled: Boolean, setIntroEnabled: (Boolean) -> Unit, update: UpdateInfo?, checking: Boolean, downloading: Boolean, progress: Int, downloaded: File?, message: String, error: String, download: ()->Unit, install: ()->Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text("Settings",color=Forest,fontSize=22.sp,fontWeight=FontWeight.Bold)
+        Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(19.dp)) { Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Intro video", color=Forest, fontWeight=FontWeight.Bold); Text("Play the AquaRise intro when the app starts.", color=Color.Gray, fontSize=12.sp) }; Switch(checked=introEnabled, onCheckedChange=setIntroEnabled) } }
         Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(19.dp)){Column(Modifier.padding(15.dp)){Text("AI connection",color=Forest,fontWeight=FontWeight.Bold);Text("Plant analysis and AquaBot use the secure online service. API credentials stay on the server.",color=Color.Gray,fontSize=12.sp)}}
         Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(19.dp)){Column(Modifier.padding(15.dp)){
             Text("App updates",color=Forest,fontWeight=FontWeight.Bold)
