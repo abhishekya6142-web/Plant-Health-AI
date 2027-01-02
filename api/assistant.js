@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
       if (imageBase64) {
         const last = contents[contents.length - 1];
         if (last && last.role === "user") {
-          last.parts.push({ inline_data: { mime_type: "image/jpeg", data: String(imageBase64).replace(/^data:image\\/[^;]+;base64,/, "") } });
+          last.parts.push({ inline_data: { mime_type: "image/jpeg", data: String(imageBase64).split(",").pop() } });
         }
       }
       body = {
