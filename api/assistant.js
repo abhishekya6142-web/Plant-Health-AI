@@ -13,9 +13,16 @@ module.exports = async function handler(req, res) {
     if (imageBase64) {
       body = { contents: [{ parts: [{ text: MONITOR }, { inline_data: { mime_type: "image/jpeg", data: imageBase64 } }] }], generationConfig: { responseMimeType: "application/json" } };
     } else if (Array.isArray(messages) && messages.length) {
+      const contents = messages.slice(-10).map((m) => ({ role: m.role === "model" ? "model" : "user", parts: [{ text: String(m.text).slice(0, 4000) }] }));
+      if (imageBase64) {
+        const last = contents[contents.length - 1];
+        if (last && last.role === "user") {
+          last.parts.push({ inline_data: { mime_type: "image/jpeg", data: String(imageBase64).replace(/^data:image\\/[^;]+;base64,/, "") } });
+        }
+      }
       body = {
         systemInstruction: { parts: [{ text: CHAT + String(context || "").slice(0, 20000) }] },
-        contents: messages.slice(-10).map((m) => ({ role: m.role === "model" ? "model" : "user", parts: [{ text: String(m.text).slice(0, 4000) }] })),
+        contents,
       };
     } else return res.status(400).json({ error: "Nothing to process." });
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
